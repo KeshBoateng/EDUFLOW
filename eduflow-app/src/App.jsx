@@ -74,7 +74,7 @@ const Sidebar = ({ isOpen, toggleSidebar, currentPage, navigateToPage }) => {
                 <span>Settings</span>
               </button>
             </li>
-            <li className="pt-4 border-t border-accent/20">
+            <li>
               <button 
                 onClick={() => navigateToPage('panic')}
                 className="w-full flex items-center space-x-3 p-3 rounded-lg bg-red-500/20 border border-red-500/30 text-red-400 hover:bg-red-500/30 transition-all duration-200"
@@ -85,13 +85,6 @@ const Sidebar = ({ isOpen, toggleSidebar, currentPage, navigateToPage }) => {
             </li>
           </ul>
         </nav>
-        
-        <div className="p-4 border-t border-accent/20">
-          <div className="text-sm text-text-primary/60">
-            <p>EduFlow Platform</p>
-            <p className="text-xs mt-1">© 2024</p>
-          </div>
-        </div>
       </div>
     </div>
   );

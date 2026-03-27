@@ -1,7 +1,26 @@
-const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent';
+const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent';
+
+// Rate limit retry helper
+const retryWithDelay = async (fn, maxRetries = 3, baseDelay = 10000) => {
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      if (error.message.includes('429') && attempt < maxRetries) {
+        console.log(`Rate limit hit, retrying in ${baseDelay / 1000}s... (attempt ${attempt}/${maxRetries})`);
+        await new Promise(resolve => setTimeout(resolve, baseDelay));
+      } else if (error.message.includes('429')) {
+        throw new Error('AI is taking a breather, try again in a moment');
+      } else {
+        throw error;
+      }
+    }
+  }
+  throw new Error('AI is taking a breather, try again in a moment');
+};
 
 export const callGemini = async (prompt, systemInstruction = '') => {
-  try {
+  const makeRequest = async () => {
     const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
     
     if (!apiKey) {
@@ -42,7 +61,21 @@ export const callGemini = async (prompt, systemInstruction = '') => {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error(`Gemini API error: ${response.status} - ${errorData.error?.message || response.statusText}`);
+      const fullError = {
+        status: response.status,
+        statusText: response.statusText,
+        error: errorData.error || {},
+        url: response.url
+      };
+      
+      console.log('=== GEMINI API ERROR ===');
+      console.log('Full Error Response:', fullError);
+      console.log('Status Code:', response.status);
+      console.log('Error Message:', errorData.error?.message || response.statusText);
+      console.log('Full Error Data:', JSON.stringify(errorData, null, 2));
+      console.log('========================');
+      
+      throw new Error(`Gemini API error: ${response.status} - ${JSON.stringify(errorData.error || response.statusText)}`);
     }
 
     const data = await response.json();
@@ -52,8 +85,16 @@ export const callGemini = async (prompt, systemInstruction = '') => {
     }
 
     return data.candidates[0].content.parts[0].text;
+  };
+
+  try {
+    return await retryWithDelay(makeRequest);
   } catch (error) {
-    console.error('Error calling Gemini API:', error);
+    console.log('=== GEMINI API FINAL ERROR ===');
+    console.log('Error Message:', error.message);
+    console.log('Error Stack:', error.stack);
+    console.log('Error Object:', error);
+    console.log('===========================');
     throw error;
   }
 };

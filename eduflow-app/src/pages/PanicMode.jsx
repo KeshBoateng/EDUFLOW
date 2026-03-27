@@ -2,27 +2,42 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useApp } from '../context/AppContext';
 import { generatePanicPlan } from '../lib/gemini';
-import { X, Clock, AlertTriangle, Target, Zap } from 'lucide-react';
+import { X, Clock, AlertTriangle, Target, Zap, RotateCcw } from 'lucide-react';
 
 const PanicMode = ({ onExit }) => {
   const { tasks } = useApp();
   const [panicPlan, setPanicPlan] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState('');
+  const [lastError, setLastError] = useState(null);
+  const [retryCallback, setRetryCallback] = useState(null);
 
   useEffect(() => {
-    generatePlan();
-  }, []);
+    // Auto-generate plan when component mounts
+    if (tasks.length > 0) {
+      generatePlan();
+    }
+  }, [tasks]);
 
   const generatePlan = async () => {
     setIsGenerating(true);
     setError('');
+    setLastError(null);
+    setRetryCallback(null);
     
     try {
       const plan = await generatePanicPlan(tasks);
       setPanicPlan(plan);
     } catch (err) {
-      setError(`Failed to generate plan: ${err.message}`);
+      if (err.message.includes('taking a breather')) {
+        setError(`Failed to generate plan: ${err.message}`);
+        setLastError(err.message);
+        setRetryCallback(() => generatePlan);
+      } else {
+        setError(`Failed to generate plan: ${err.message}`);
+        setLastError(null);
+        setRetryCallback(null);
+      }
     } finally {
       setIsGenerating(false);
     }
@@ -45,30 +60,52 @@ const PanicMode = ({ onExit }) => {
     }
   };
 
+  // Filter urgent tasks (next 48 hours)
+  const urgentTasks = tasks.filter(task => {
+    if (!task.dueDate) return false;
+    const dueDate = new Date(task.dueDate);
+    const now = new Date();
+    const timeDiff = dueDate - now;
+    return timeDiff <= 48 * 60 * 60 * 1000;
+  });
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       className="fixed inset-0 bg-bg z-50 flex flex-col"
-      style={{ backgroundColor: '#0a0f0d' }}
+      style={{ 
+        backgroundColor: '#0a0f0d',
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0
+      }}
     >
-      {/* Header with pulsing border */}
+      {/* Pulsing border overlay */}
       <motion.div
-        initial={{ y: -100 }}
-        animate={{ y: 0 }}
-        className="relative"
+        variants={borderAnimation}
+        initial="initial"
+        animate="animate"
+        className="fixed inset-0 border-8 pointer-events-none"
+        style={{ zIndex: 60 }}
+      />
+
+      {/* Dark overlay for urgency */}
+      <div className="absolute inset-0 bg-black/20" style={{ zIndex: 50 }} />
+
+      {/* Header */}
+      <motion.div
+        initial={{ y: -100, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        transition={{ type: "spring", damping: 20 }}
+        className="relative z-40"
       >
-        <motion.div
-          variants={borderAnimation}
-          initial="initial"
-          animate="animate"
-          className="absolute inset-0 bg-red-500/10"
-        />
-        
-        <div className="relative bg-surface border-4 border-red-500/50 p-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-3">
+        <div className="bg-surface/95 backdrop-blur-sm border-b border-red-500/50 p-6">
+          <div className="flex items-center justify-between max-w-6xl mx-auto">
+            <div className="flex items-center space-x-4">
               <motion.div
                 animate={{ rotate: [0, 10, -10, 0] }}
                 transition={{ duration: 0.5, repeat: Infinity, repeatDelay: 2 }}
@@ -76,7 +113,7 @@ const PanicMode = ({ onExit }) => {
                 <AlertTriangle className="text-red-500" size={32} />
               </motion.div>
               <div>
-                <h1 className="text-2xl font-bold font-heading text-red-500">
+                <h1 className="text-3xl font-bold font-heading text-red-500">
                   PANIC MODE
                 </h1>
                 <p className="text-red-400 text-sm">
@@ -86,76 +123,92 @@ const PanicMode = ({ onExit }) => {
             </div>
             
             <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
+              whileHover={{ scale: 1.1 }}
+              whileTap={{ scale: 0.9 }}
               onClick={onExit}
-              className="p-3 bg-red-500/20 border border-red-500/30 rounded-lg text-red-400 hover:bg-red-500/30 transition-colors"
+              className="px-6 py-3 bg-red-500 hover:bg-red-600 text-white font-bold rounded-lg transition-colors flex items-center space-x-2 shadow-lg"
             >
-              <X size={24} />
+              <X size={20} />
+              <span>EXIT PANIC</span>
             </motion.button>
           </div>
         </div>
       </motion.div>
 
       {/* Main Content */}
-      <div className="flex-1 p-6 overflow-y-auto">
-        <div className="max-w-4xl mx-auto">
-          {/* Urgent Tasks Summary */}
+      <div className="flex-1 overflow-y-auto relative z-40 p-6">
+        <div className="max-w-6xl mx-auto space-y-8">
+          {/* Urgent Tasks */}
           <motion.div
             initial={{ opacity: 0, x: -50 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ delay: 0.2 }}
-            className="bg-surface border border-red-500/30 rounded-xl p-6 mb-6"
+            className="bg-surface/95 backdrop-blur-sm border border-red-500/30 rounded-xl p-6"
           >
-            <div className="flex items-center space-x-2 mb-4">
-              <Clock className="text-red-500" size={20} />
-              <h2 className="text-lg font-semibold font-heading text-red-500">
-                Urgent Tasks (Next 48 Hours)
+            <div className="flex items-center space-x-3 mb-6">
+              <Clock className="text-red-500" size={24} />
+              <h2 className="text-2xl font-bold font-heading text-red-500">
+                URGENT TASKS (Next 48 Hours)
               </h2>
+              <motion.div
+                animate={{ scale: [1, 1.2, 1] }}
+                transition={{ duration: 1, repeat: Infinity }}
+              >
+                <span className="px-3 py-1 bg-red-500 text-white text-sm font-bold rounded-full">
+                  {urgentTasks.length}
+                </span>
+              </motion.div>
             </div>
             
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {tasks
-                .filter(task => {
-                  if (!task.dueDate) return false;
-                  const dueDate = new Date(task.dueDate);
-                  const now = new Date();
-                  const timeDiff = dueDate - now;
-                  return timeDiff <= 48 * 60 * 60 * 1000;
-                })
-                .map((task, index) => (
+            {urgentTasks.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {urgentTasks.map((task, index) => (
                   <motion.div
                     key={task.id}
                     initial={{ opacity: 0, scale: 0.9 }}
                     animate={{ opacity: 1, scale: 1 }}
                     transition={{ delay: 0.3 + index * 0.1 }}
-                    className="bg-bg border border-red-500/20 rounded-lg p-4"
+                    className="bg-bg/90 border border-red-500/20 rounded-lg p-4 border-l-4 border-l-red-500"
                   >
-                    <h3 className="font-semibold text-text-primary mb-1">
+                    <h3 className="font-bold text-text-primary mb-2">
                       {task.title}
                     </h3>
-                    <p className="text-text-primary/60 text-sm">
-                      Due: {task.dueDate}
+                    <p className="text-text-primary/70 text-sm mb-3">
+                      {task.description}
                     </p>
-                    {task.priority === 'high' && (
-                      <span className="inline-block mt-2 px-2 py-1 bg-red-500/20 text-red-400 text-xs rounded-full">
-                        HIGH PRIORITY
+                    <div className="flex justify-between items-center">
+                      <span className="text-red-400 text-sm font-medium">
+                        Due: {task.dueDate}
                       </span>
-                    )}
+                      {task.priority === 'high' && (
+                        <motion.span
+                          animate={{ scale: [1, 1.1, 1] }}
+                          transition={{ duration: 0.5, repeat: Infinity, repeatDelay: 1 }}
+                          className="px-2 py-1 bg-red-500 text-white text-xs font-bold rounded-full"
+                        >
+                          HIGH PRIORITY
+                        </motion.span>
+                      )}
+                    </div>
                   </motion.div>
                 ))}
-            </div>
-            
-            {tasks.filter(task => {
-              if (!task.dueDate) return false;
-              const dueDate = new Date(task.dueDate);
-              const now = new Date();
-              const timeDiff = dueDate - now;
-              return timeDiff <= 48 * 60 * 60 * 1000;
-            }).length === 0 && (
-              <p className="text-text-primary/60 text-center py-4">
-                No urgent tasks detected. You're in the clear!
-              </p>
+              </div>
+            ) : (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                className="text-center py-8"
+              >
+                <div className="w-16 h-16 bg-green-500/20 rounded-full flex items-center justify-center mx-auto mb-4">
+                  <Target className="text-green-400" size={32} />
+                </div>
+                <h3 className="text-xl font-semibold text-green-400 mb-2">
+                  ALL CLEAR!
+                </h3>
+                <p className="text-text-primary/60">
+                  No urgent tasks detected. You're in the clear!
+                </p>
+              </motion.div>
             )}
           </motion.div>
 
@@ -163,13 +216,13 @@ const PanicMode = ({ onExit }) => {
           <motion.div
             initial={{ opacity: 0, y: 50 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.4 }}
-            className="bg-surface border border-red-500/30 rounded-xl p-6"
+            transition={{ delay: 0.5 }}
+            className="bg-surface/95 backdrop-blur-sm border border-red-500/30 rounded-xl p-6"
           >
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center space-x-2">
-                <Target className="text-red-500" size={20} />
-                <h2 className="text-lg font-semibold font-heading text-red-500">
+            <div className="flex items-center justify-between mb-6">
+              <div className="flex items-center space-x-3">
+                <Target className="text-red-500" size={24} />
+                <h2 className="text-2xl font-bold font-heading text-red-500">
                   BATTLE PLAN
                 </h2>
               </div>
@@ -181,7 +234,7 @@ const PanicMode = ({ onExit }) => {
                   onClick={generatePlan}
                   className="px-4 py-2 bg-red-500/20 border border-red-500/30 text-red-400 rounded-lg hover:bg-red-500/30 transition-colors flex items-center space-x-2"
                 >
-                  <Zap size={16} />
+                  <RotateCcw size={16} />
                   <span>Regenerate</span>
                 </motion.button>
               )}
@@ -189,12 +242,21 @@ const PanicMode = ({ onExit }) => {
 
             {isGenerating && (
               <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
+                initial={{ opacity: 0, scale: 0.9 }}
+                animate={{ opacity: 1, scale: 1 }}
                 className="text-center py-12"
               >
-                <div className="animate-spin w-12 h-12 border-4 border-red-500 border-t-transparent rounded-full mx-auto mb-4"></div>
-                <p className="text-red-400">Generating battle plan...</p>
+                <div className="flex flex-col items-center space-y-4">
+                  <motion.div
+                    animate={{ rotate: 360 }}
+                    transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
+                    className="w-16 h-16 border-4 border-red-500 border-t-transparent rounded-full"
+                  ></motion.div>
+                  <div className="space-y-2">
+                    <p className="text-red-400 text-lg font-medium">Generating Battle Plan...</p>
+                    <p className="text-text-primary/60">AI is analyzing your urgent tasks</p>
+                  </div>
+                </div>
               </motion.div>
             )}
 
@@ -202,9 +264,43 @@ const PanicMode = ({ onExit }) => {
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
-                className="bg-red-500/10 border border-red-500/30 rounded-lg p-4 text-red-400"
+                className="bg-red-500/10 border border-red-500/30 rounded-lg p-6 text-center"
               >
-                <p>{error}</p>
+                <AlertTriangle className="text-red-400 mx-auto mb-3" size={32} />
+                <p className="text-red-400 font-medium">{error}</p>
+                
+                {/* Retry button for rate limit errors */}
+                {lastError && retryCallback ? (
+                  <motion.div
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="mt-4 flex items-center justify-center space-x-3"
+                  >
+                    <span className="text-red-300 text-sm">{lastError}</span>
+                    <motion.button
+                      whileHover={{ scale: 1.05 }}
+                      whileTap={{ scale: 0.95 }}
+                      onClick={() => {
+                        retryCallback();
+                        setLastError(null);
+                        setRetryCallback(null);
+                      }}
+                      className="px-4 py-2 bg-red-500 text-white rounded-lg flex items-center space-x-2"
+                    >
+                      <RotateCcw size={16} />
+                      <span>Retry</span>
+                    </motion.button>
+                  </motion.div>
+                ) : (
+                  <motion.button
+                    whileHover={{ scale: 1.05 }}
+                    whileTap={{ scale: 0.95 }}
+                    onClick={generatePlan}
+                    className="mt-4 px-4 py-2 bg-red-500 text-white rounded-lg"
+                  >
+                    Try Again
+                  </motion.button>
+                )}
               </motion.div>
             )}
 
@@ -212,8 +308,12 @@ const PanicMode = ({ onExit }) => {
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="bg-bg rounded-lg p-6 border border-red-500/20"
+                className="bg-bg/90 rounded-lg p-6 border border-red-500/20"
               >
+                <div className="flex items-center space-x-2 mb-4">
+                  <Zap className="text-red-500" size={20} />
+                  <h3 className="text-lg font-bold text-red-500">Generated Battle Plan</h3>
+                </div>
                 <pre className="text-text-primary whitespace-pre-wrap font-mono text-sm leading-relaxed">
                   {panicPlan}
                 </pre>
@@ -225,8 +325,8 @@ const PanicMode = ({ onExit }) => {
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ delay: 0.6 }}
-            className="mt-6 text-center"
+            transition={{ delay: 0.8 }}
+            className="text-center py-4"
           >
             <p className="text-text-primary/40 text-sm">
               Stay focused. Take breaks. You've got this.

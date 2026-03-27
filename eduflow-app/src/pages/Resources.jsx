@@ -16,6 +16,8 @@ const Resources = () => {
   const [flashcards, setFlashcards] = useState([]);
   const [currentCardIndex, setCurrentCardIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
+  const [lastError, setLastError] = useState(null);
+  const [retryCallback, setRetryCallback] = useState(null);
   const fileInputRef = useRef(null);
 
   const extractTextFromPDF = async (file) => {
@@ -40,6 +42,9 @@ const Resources = () => {
     }
 
     setIsProcessing(true);
+    setLastError(null);
+    setRetryCallback(null);
+    
     try {
       // Extract text from PDF
       const extractedText = await extractTextFromPDF(file);
@@ -87,8 +92,13 @@ const Resources = () => {
 
       addResource(resource);
     } catch (error) {
-      console.error('Error processing PDF:', error);
-      alert('Failed to process PDF. Please try again.');
+      if (error.message.includes('taking a breather')) {
+        setLastError(error.message);
+        setRetryCallback(() => () => handleFileUpload(file));
+      } else {
+        console.error('Error processing PDF:', error);
+        alert('Failed to process PDF. Please try again.');
+      }
     } finally {
       setIsProcessing(false);
     }
@@ -124,6 +134,8 @@ const Resources = () => {
   const handleGenerateFlashcards = async (resource) => {
     setSelectedResource(resource);
     setIsProcessing(true);
+    setLastError(null);
+    setRetryCallback(null);
     
     try {
       const cards = await generateFlashcards(resource.analysis);
@@ -140,8 +152,13 @@ const Resources = () => {
         setFlashcards(fallbackCards);
       }
     } catch (error) {
-      console.error('Error generating flashcards:', error);
-      alert('Failed to generate flashcards. Please try again.');
+      if (error.message.includes('taking a breather')) {
+        setLastError(error.message);
+        setRetryCallback(() => () => handleGenerateFlashcards(resource));
+      } else {
+        console.error('Error generating flashcards:', error);
+        alert('Failed to generate flashcards. Please try again.');
+      }
     } finally {
       setIsProcessing(false);
     }
@@ -237,6 +254,33 @@ const Resources = () => {
                 <div className="text-center">
                   <div className="animate-spin w-8 h-8 border-2 border-accent border-t-transparent rounded-full mx-auto mb-4"></div>
                   <p className="text-accent">Analyzing PDF...</p>
+                </div>
+              </motion.div>
+            )}
+
+            {/* Retry UI for rate limit errors */}
+            {lastError && retryCallback && !isProcessing && (
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="absolute inset-0 bg-surface/95 rounded-xl flex items-center justify-center p-6"
+              >
+                <div className="text-center">
+                  <AlertTriangle className="text-accent mx-auto mb-4" size={32} />
+                  <p className="text-accent mb-4">{lastError}</p>
+                  <motion.button
+                    whileHover={{ scale: 1.05 }}
+                    whileTap={{ scale: 0.95 }}
+                    onClick={() => {
+                      retryCallback();
+                      setLastError(null);
+                      setRetryCallback(null);
+                    }}
+                    className="px-4 py-2 bg-accent text-bg font-medium rounded-lg hover:bg-accent/90 transition-colors flex items-center space-x-2 mx-auto"
+                  >
+                    <RotateCcw size={16} />
+                    <span>Retry</span>
+                  </motion.button>
                 </div>
               </motion.div>
             )}
@@ -353,6 +397,47 @@ const Resources = () => {
             <p className="text-text-primary/60">
               Upload your first PDF to get AI-powered analysis and flashcards
             </p>
+          </motion.div>
+        )}
+
+        {/* Flashcard Generation Loading/Error Overlay */}
+        {isProcessing && selectedResource && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
+          >
+            <div className="bg-surface rounded-xl p-6 text-center">
+              <div className="animate-spin w-8 h-8 border-2 border-accent border-t-transparent rounded-full mx-auto mb-4"></div>
+              <p className="text-accent">Generating Flashcards...</p>
+            </div>
+          </motion.div>
+        )}
+
+        {/* Flashcard Generation Retry UI */}
+        {lastError && retryCallback && selectedResource && !isProcessing && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
+          >
+            <div className="bg-surface rounded-xl p-6 text-center">
+              <AlertTriangle className="text-accent mx-auto mb-4" size={32} />
+              <p className="text-accent mb-4">{lastError}</p>
+              <motion.button
+                whileHover={{ scale: 1.05 }}
+                whileTap={{ scale: 0.95 }}
+                onClick={() => {
+                  retryCallback();
+                  setLastError(null);
+                  setRetryCallback(null);
+                }}
+                className="px-4 py-2 bg-accent text-bg font-medium rounded-lg hover:bg-accent/90 transition-colors flex items-center space-x-2"
+              >
+                <RotateCcw size={16} />
+                <span>Retry</span>
+              </motion.button>
+            </div>
           </motion.div>
         )}
 

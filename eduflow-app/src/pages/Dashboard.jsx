@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useApp } from '../context/AppContext';
 import { auditSchedule, callGemini } from '../lib/gemini';
-import { Plus, Calendar, AlertCircle, Brain, X, Clock, Award, Zap } from 'lucide-react';
+import { Plus, Calendar, AlertCircle, Brain, X, Clock, Award, Zap, RotateCcw } from 'lucide-react';
 
 const Dashboard = ({ onNavigateToPanicMode }) => {
   const { tasks, addTask } = useApp();
@@ -11,6 +11,8 @@ const Dashboard = ({ onNavigateToPanicMode }) => {
   const [auditResult, setAuditResult] = useState('');
   const [showAuditModal, setShowAuditModal] = useState(false);
   const [motivationalQuote, setMotivationalQuote] = useState('');
+  const [lastError, setLastError] = useState(null);
+  const [retryCallback, setRetryCallback] = useState(null);
 
   useEffect(() => {
     if (tasks.length === 0) {
@@ -24,8 +26,17 @@ const Dashboard = ({ onNavigateToPanicMode }) => {
         "Generate a short, powerful motivational quote for a student starting their academic journey. Make it encouraging and inspiring."
       );
       setMotivationalQuote(quote);
+      setLastError(null);
+      setRetryCallback(null);
     } catch (error) {
-      setMotivationalQuote("Every great achievement begins with a single step. Start today!");
+      if (error.message.includes('taking a breather')) {
+        setLastError(error.message);
+        setRetryCallback(() => getMotivationalQuote);
+      } else {
+        setMotivationalQuote("Every great achievement begins with a single step. Start today!");
+        setLastError(null);
+        setRetryCallback(null);
+      }
     }
   };
 
@@ -84,9 +95,20 @@ const Dashboard = ({ onNavigateToPanicMode }) => {
       const result = await auditSchedule(tasks);
       setAuditResult(result);
       setShowAuditModal(true);
+      setLastError(null);
+      setRetryCallback(null);
     } catch (error) {
-      setAuditResult(`Error: ${error.message}`);
-      setShowAuditModal(true);
+      if (error.message.includes('taking a breather')) {
+        setAuditResult(`Error: ${error.message}`);
+        setShowAuditModal(true);
+        setLastError(error.message);
+        setRetryCallback(() => handleAuditSchedule);
+      } else {
+        setAuditResult(`Error: ${error.message}`);
+        setShowAuditModal(true);
+        setLastError(null);
+        setRetryCallback(null);
+      }
     } finally {
       setIsProcessing(false);
     }
@@ -115,8 +137,8 @@ const Dashboard = ({ onNavigateToPanicMode }) => {
       transition={{ duration: 0.3, delay: index * 0.1 }}
       className="bg-surface p-6 rounded-xl border border-accent/20 hover:border-accent/40 transition-all duration-300"
     >
-      <div className="flex justify-between items-start mb-4">
-        <h3 className="text-lg font-semibold font-heading text-text-primary flex-1">
+      <div className="flex items-start justify-between mb-4">
+        <h3 className="font-bold font-heading text-text-primary">
           {task.title || 'Untitled Task'}
         </h3>
         <span className={`px-3 py-1 rounded-full text-xs font-medium border ${getPriorityColor(task.priority)}`}>
@@ -197,37 +219,27 @@ const Dashboard = ({ onNavigateToPanicMode }) => {
                 type="text"
                 value={taskInput}
                 onChange={(e) => setTaskInput(e.target.value)}
-                placeholder="Type naturally: 'submit lab report tmr worth 30%' or 'study for midterm Friday high priority'"
-                className="w-full px-4 py-3 bg-bg border border-accent/20 rounded-lg text-text-primary placeholder-text-primary/40 focus:outline-none focus:border-accent transition-colors"
+                placeholder="Enter your task naturally... (e.g., 'Submit lab report tmr worth 30%')"
+                className="w-full px-4 py-3 bg-surface border border-accent/20 rounded-lg text-text-primary placeholder-text-primary/60 focus:outline-none focus:border-accent focus:bg-accent/5 transition-all duration-200"
                 disabled={isProcessing}
               />
               {isProcessing && (
                 <div className="absolute right-3 top-1/2 transform -translate-y-1/2">
-                  <div className="animate-spin w-4 h-4 border-2 border-accent border-t-transparent rounded-full"></div>
+                  <div className="w-4 h-4 border-2 border-accent border-t-transparent rounded-full animate-spin"></div>
                 </div>
               )}
             </div>
             
-            <div className="flex space-x-3">
-              <button
-                type="submit"
-                disabled={isProcessing || !taskInput.trim()}
-                className="px-4 py-2 bg-accent text-bg font-medium rounded-lg hover:bg-accent/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2"
-              >
-                <Plus size={16} />
-                <span>Add Task</span>
-              </button>
-              
-              <button
-                type="button"
-                onClick={handleAuditSchedule}
-                disabled={isProcessing || tasks.length === 0}
-                className="px-4 py-2 bg-surface border border-accent/30 text-accent font-medium rounded-lg hover:bg-accent/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2"
-              >
-                <AlertCircle size={16} />
-                <span>Audit My Day</span>
-              </button>
-            </div>
+            <motion.button
+              whileHover={{ scale: 1.02 }}
+              whileTap={{ scale: 0.98 }}
+              type="submit"
+              disabled={isProcessing || !taskInput.trim()}
+              className="w-full px-4 py-3 bg-accent text-bg font-medium rounded-lg hover:bg-accent/90 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center space-x-2"
+            >
+              <Plus size={16} />
+              <span>Add Task</span>
+            </motion.button>
           </form>
         </motion.div>
 
@@ -237,15 +249,29 @@ const Dashboard = ({ onNavigateToPanicMode }) => {
             <h2 className="text-lg font-semibold font-heading text-text-primary">
               Your Tasks ({tasks.length})
             </h2>
-            {tasks.length > 0 && (
-              <button
-                onClick={onNavigateToPanicMode}
-                className="px-4 py-2 bg-red-500/20 border border-red-500/30 text-red-400 font-medium rounded-lg hover:bg-red-500/30 transition-colors flex items-center space-x-2"
-              >
-                <Clock size={16} />
-                <span>Panic Mode</span>
-              </button>
-            )}
+            <div className="flex space-x-3">
+              {tasks.length > 0 && (
+                <motion.button
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.95 }}
+                  onClick={handleAuditSchedule}
+                  disabled={isProcessing}
+                  className="px-4 py-2 bg-accent/20 border border-accent/30 text-accent font-medium rounded-lg hover:bg-accent/30 transition-colors flex items-center space-x-2"
+                >
+                  <AlertCircle size={16} />
+                  <span>Audit My Day</span>
+                </motion.button>
+              )}
+              {tasks.length > 0 && (
+                <button
+                  onClick={onNavigateToPanicMode}
+                  className="px-4 py-2 bg-red-500/20 border border-red-500/30 text-red-400 font-medium rounded-lg hover:bg-red-500/30 transition-colors flex items-center space-x-2"
+                >
+                  <Clock size={16} />
+                  <span>Panic Mode</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {tasks.length === 0 ? (
@@ -268,16 +294,17 @@ const Dashboard = ({ onNavigateToPanicMode }) => {
                   <motion.div
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
-                    transition={{ delay: 0.5 }}
-                    className="bg-bg p-4 rounded-lg border border-accent/10"
+                    className="bg-surface rounded-lg p-4 border border-accent/10"
                   >
-                    <p className="text-accent italic">"{motivationalQuote}"</p>
+                    <p className="text-text-primary italic">
+                      "{motivationalQuote}"
+                    </p>
                   </motion.div>
                 )}
               </div>
             </motion.div>
           ) : (
-            <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               <AnimatePresence>
                 {tasks.map((task, index) => (
                   <TaskCard key={task.id} task={task} index={index} />
@@ -320,6 +347,30 @@ const Dashboard = ({ onNavigateToPanicMode }) => {
                   <pre className="text-text-primary/80 whitespace-pre-wrap font-sans text-sm">
                     {auditResult}
                   </pre>
+                  
+                  {/* Retry button for rate limit errors */}
+                  {lastError && retryCallback && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="mt-4 flex items-center justify-between"
+                    >
+                      <span className="text-accent text-sm">{lastError}</span>
+                      <motion.button
+                        whileHover={{ scale: 1.05 }}
+                        whileTap={{ scale: 0.95 }}
+                        onClick={() => {
+                          retryCallback();
+                          setLastError(null);
+                          setRetryCallback(null);
+                        }}
+                        className="px-4 py-2 bg-accent text-bg font-medium rounded-lg hover:bg-accent/90 transition-colors flex items-center space-x-2"
+                      >
+                        <RotateCcw size={16} />
+                        <span>Retry</span>
+                      </motion.button>
+                    </motion.div>
+                  )}
                 </div>
               </motion.div>
             </motion.div>
